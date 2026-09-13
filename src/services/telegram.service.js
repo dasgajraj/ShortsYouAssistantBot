@@ -5,44 +5,78 @@ import { bot } from '../bot/bot.js';
 import { config } from '../config/env.js';
 
 /**
- * Send short video review to a user.
- * Strategy:
- *  1. ALWAYS send the text message + Approve/Reject buttons first (guaranteed delivery).
- *  2. THEN attempt to send the video separately. If it fails, the user still has the buttons.
+ * Renders a premium formatted card text for Short reviews
  */
-export async function sendShortReview(telegramId, short) {
-  const caption =
-    `🎬 *Short Ready For Review*\n\n` +
-    `📌 *Title:* ${short.title}\n` +
-    `📊 *Status:* ${short.status.toUpperCase()}\n` +
-    (short.sourceUrl ? `🔗 *Source:* ${short.sourceUrl}\n` : '') +
-    `\nReview and select an action below before publishing:`;
+export function buildShortReviewCard(short) {
+  const statusBadge =
+    short.status === 'approved' ? '✅ APPROVED' :
+    short.status === 'rejected' ? '❌ REJECTED' :
+    short.status === 'ready' ? '🟢 READY FOR REVIEW' :
+    '⚡ PROCESSING';
 
-  const keyboard = Markup.inlineKeyboard([
-    [
-      Markup.button.callback('✅ Approve', `approve_${short._id}`),
-      Markup.button.callback('❌ Reject', `reject_${short._id}`),
-    ],
+  return (
+    `🎬 *SHORTSYOU ASSISTANT* • _AI Studio_\n` +
+    `━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n` +
+    `📌 *Title:* *${escapeMarkdown(short.title)}*\n` +
+    `📊 *Status:* \`${statusBadge}\`\n` +
+    (short.sourceUrl ? `🔗 *Source:* [Watch Original Video](${short.sourceUrl})\n` : '') +
+    `🆔 *Job ID:* \`${short._id}\`\n\n` +
+    `> _AI generated viral short with auto-hook detection, dynamic captions, and vertical 9:16 re-framing._\n\n` +
+    `👇 *Select an action below to proceed:*`
+  );
+}
+
+/**
+ * Builds a multi-tier premium inline keyboard for short reviews
+ */
+export function buildShortReviewKeyboard(short) {
+  const buttons = [];
+
+  // Tier 1: Primary Decision Buttons
+  buttons.push([
+    Markup.button.callback('🟢 Approve & Schedule', `approve_${short._id}`),
+    Markup.button.callback('🔴 Reject', `reject_${short._id}`),
   ]);
 
-  // Step 1 — Send text message with buttons. This always works as long as polling works.
+  // Tier 2: Quick Tools
+  const row2 = [];
+  if (short.sourceUrl) {
+    row2.push(Markup.button.url('🔗 Source Video', short.sourceUrl));
+  }
+  row2.push(Markup.button.callback('🔄 Refresh Status', `refresh_${short._id}`));
+  buttons.push(row2);
+
+  return Markup.inlineKeyboard(buttons);
+}
+
+/**
+ * Send short video review to a user.
+ * Strategy:
+ *  1. ALWAYS send the text message + multi-tier buttons first (guaranteed delivery).
+ *  2. THEN attempt to send the video separately.
+ */
+export async function sendShortReview(telegramId, short) {
+  const caption = buildShortReviewCard(short);
+  const keyboard = buildShortReviewKeyboard(short);
+
+  // Step 1 — Send text message with buttons
   try {
     await bot.telegram.sendMessage(telegramId, caption, {
       parse_mode: 'Markdown',
+      disable_web_page_preview: true,
       ...keyboard,
     });
-    console.log(`[TelegramService] Review message with buttons sent to ${telegramId}`);
+    console.log(`[TelegramService] Premium review card sent to ${telegramId}`);
   } catch (err) {
-    console.error(`[TelegramService] Failed to send review message to ${telegramId}:`, err.message);
-    return; // Can't do anything if even sendMessage fails
+    console.error(`[TelegramService] Failed to send review card to ${telegramId}:`, err.message);
+    return;
   }
 
-  // Step 2 — Try sending the video file separately (best-effort, non-blocking)
+  // Step 2 — Send video preview if available
   const videoFilePath = short.videoPath || config.demoVideoPath;
   const resolvedPath = path.resolve(process.cwd(), videoFilePath);
 
   if (!fs.existsSync(resolvedPath)) {
-    console.warn(`[TelegramService] Video file not found at ${resolvedPath}, skipping video send.`);
     return;
   }
 
@@ -51,19 +85,21 @@ export async function sendShortReview(telegramId, short) {
       telegramId,
       { source: fs.createReadStream(resolvedPath), filename: path.basename(resolvedPath) },
       {
-        caption: `🎬 *${short.title}* — preview`,
+        caption: `🎬 *${escapeMarkdown(short.title)}* — Video Preview`,
         parse_mode: 'Markdown',
       }
     );
-    console.log(`[TelegramService] Video sent to ${telegramId}`);
+    console.log(`[TelegramService] Video preview sent to ${telegramId}`);
   } catch (videoErr) {
-    // Non-fatal — the user already received the buttons above
-    console.warn(
-      `[TelegramService] Video upload failed for ${telegramId} (buttons already sent):`,
-      videoErr.message,
-      videoErr.code ? `(${videoErr.code})` : ''
-    );
+    console.warn(`[TelegramService] Video upload skipped for ${telegramId}:`, videoErr.message);
   }
+}
+
+/**
+ * Helper to escape Markdown reserved characters safely
+ */
+function escapeMarkdown(text) {
+  return String(text || '').replace(/[*_`\[\]]/g, '');
 }
 
 /**

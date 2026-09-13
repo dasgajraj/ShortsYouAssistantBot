@@ -43,7 +43,8 @@ export async function initBot() {
     await bot.telegram.setMyCommands([
       { command: 'start', description: 'Start bot & link account' },
       { command: 'help', description: 'Help menu & commands' },
-      { command: 'generate', description: 'Generate dummy short' },
+      { command: 'generate', description: 'Generate AI short preview' },
+      { command: 'download', description: 'Download YouTube video as MP4' },
       { command: 'latest', description: 'View latest generated short' },
       { command: 'status', description: 'Check account connection status' },
     ]);
