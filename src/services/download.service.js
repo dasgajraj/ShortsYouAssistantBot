@@ -19,17 +19,36 @@ if (!fs.existsSync(DOWNLOADS_DIR)) {
 const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36';
 
 /**
- * Downloads a YouTube video as MP4 using yt-dlp, enforcing <=45MB file size limit for Telegram
- * @param {string} url - YouTube URL
- * @returns {Promise<{ filePath: string, title: string, sizeMb: string }>}
+ * Helper to run yt-dlp via npm package or system binary
  */
-export async function downloadYouTubeVideo(url) {
-  // Sanitize URL
-  const safeUrl = String(url).trim().replace(/(["'$`\\])/g, '\\$1');
-  const timestamp = Date.now();
-  const outputTemplate = path.join(DOWNLOADS_DIR, `yt_${timestamp}_%(id)s.%(ext)s`);
+async function runYtDlp(url, outputTemplate, isFallback = false) {
+  let youtubedlModule = null;
+  try {
+    youtubedlModule = (await import('yt-dlp-exec')).default;
+  } catch (e) {
+    // Package import fallback
+  }
 
-  // Extra flags to bypass YouTube 403 Forbidden checks and keep file size under Telegram 50MB limit
+  const format = isFallback
+    ? 'b[height<=360][ext=mp4]/best[ext=mp4]/best'
+    : 'b[filesize<45M][ext=mp4]/b[height<=480][ext=mp4]/b[ext=mp4]/best';
+
+  if (youtubedlModule && typeof youtubedlModule === 'function') {
+    console.log(`[DownloadService] Executing yt-dlp via yt-dlp-exec for ${url}...`);
+    return await youtubedlModule(url, {
+      noWarnings: true,
+      noPlaylist: true,
+      userAgent: USER_AGENT,
+      extractorArgs: 'youtube:player_client=android,web',
+      compatOptions: 'no-youtube-unavailable-videos',
+      format,
+      mergeOutputFormat: 'mp4',
+      output: outputTemplate,
+    });
+  }
+
+  // Fallback to system command exec if yt-dlp-exec is unavailable
+  console.log(`[DownloadService] Executing system yt-dlp CLI for ${url}...`);
   const ytDlpFlags = [
     '--no-warnings',
     '--no-playlist',
@@ -38,28 +57,33 @@ export async function downloadYouTubeVideo(url) {
     '--compat-options no-youtube-unavailable-videos',
   ].join(' ');
 
-  // Attempt to get title
+  const command = `yt-dlp ${ytDlpFlags} -f "${format}" --merge-output-format mp4 -o "${outputTemplate}" "${url}"`;
+  return await execAsync(command, { timeout: 180000 });
+}
+
+/**
+ * Downloads a YouTube video as MP4 using yt-dlp / yt-dlp-exec
+ * @param {string} url - YouTube URL
+ * @returns {Promise<{ filePath: string, title: string, sizeBytes: number, sizeMb: string }>}
+ */
+export async function downloadYouTubeVideo(url) {
+  const safeUrl = String(url).trim().replace(/(["'$`\\])/g, '\\$1');
+  const timestamp = Date.now();
+  const outputTemplate = path.join(DOWNLOADS_DIR, `yt_${timestamp}_%(id)s.%(ext)s`);
+
   let title = 'YouTube Video';
   try {
-    const { stdout } = await execAsync(`yt-dlp ${ytDlpFlags} --get-title "${safeUrl}"`, { timeout: 20000 });
+    const { stdout } = await execAsync(`yt-dlp --no-warnings --get-title "${safeUrl}"`, { timeout: 15000 });
     title = stdout.trim().split('\n')[0] || title;
   } catch (e) {
-    // Non-fatal if title fetch fails
+    // Non-fatal title check
   }
 
-  // Format selection favoring mp4 formats <45M, or 480p fallback
-  const formatOpt = `-f "b[filesize<45M][ext=mp4]/b[height<=480][ext=mp4]/b[ext=mp4]/best" --merge-output-format mp4`;
-
-  const command = `yt-dlp ${ytDlpFlags} ${formatOpt} -o "${outputTemplate}" "${safeUrl}"`;
-
-  console.log(`[DownloadService] Executing yt-dlp for ${safeUrl}...`);
-  
   try {
-    await execAsync(command, { timeout: 180000 });
+    await runYtDlp(safeUrl, outputTemplate, false);
   } catch (err) {
-    console.warn(`[DownloadService] Primary format failed, attempting lower resolution fallback...`);
-    const fallbackCommand = `yt-dlp ${ytDlpFlags} -f "b[height<=360][ext=mp4]/best[ext=mp4]/best" -o "${outputTemplate}" "${safeUrl}"`;
-    await execAsync(fallbackCommand, { timeout: 180000 });
+    console.warn(`[DownloadService] Primary format failed, attempting fallback...`);
+    await runYtDlp(safeUrl, outputTemplate, true);
   }
 
   // Locate the output file
@@ -104,7 +128,6 @@ export async function executeDownloadProcess(ctx, videoUrl) {
     const { filePath, title, sizeBytes, sizeMb } = await downloadYouTubeVideo(videoUrl);
     resultFilePath = filePath;
 
-    // Check if file size exceeds Telegram's 50MB limit
     if (sizeBytes > MAX_TELEGRAM_FILE_BYTES) {
       return ctx.reply(
         `⚠️ *FILE SIZE LIMIT EXCEEDED*\n` +
