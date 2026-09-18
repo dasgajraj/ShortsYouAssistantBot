@@ -1,28 +1,39 @@
 import { createGenerationJob } from '../services/generation.service.js';
-import { pendingDownloadUsers, executeDownloadProcess } from '../services/download.service.js';
+import { pendingDownloadUsers, executeDownloadProcess, getPlatformName } from '../services/download.service.js';
 import { Markup } from 'telegraf';
+import { createLogger } from '../utils/logger.js';
 
-const YOUTUBE_REGEX = /(?:https?:\/\/)?(?:www\.)?(?:youtube\.com\/(?:watch\?v=|shorts\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/;
+const log = createLogger('Handlers');
+const URL_REGEX = /(https?:\/\/[^\s]+)/i;
+const YOUTUBE_REGEX = /(?:https?:\/\/)?(?:www\.)?(?:youtube\.com\/(?:watch\?v=|shorts\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/i;
+const SOCIAL_VIDEO_REGEX = /(?:https?:\/\/)?(?:www\.)?(?:instagram\.com\/(?:reel|reels|p|tv)\/|facebook\.com\/(?:reel|watch|.*\/videos\/)|fb\.watch\/|tiktok\.com\/|twitter\.com\/.*\/status\/|x\.com\/.*\/status\/|reddit\.com\/)/i;
 
 export function registerHandlers(bot) {
   bot.on('text', async (ctx, next) => {
     const text = ctx.message.text.trim();
     const telegramId = ctx.from.id;
 
+    log.step(1, 4, `[Getting Message] Received text from user ${telegramId}: "${text.length > 60 ? text.substring(0, 57) + '...' : text}"`);
+
     if (text.startsWith('/')) {
+      log.info(`[Processing] Detected leading slash command. Delegating to command handlers.`);
       return next();
     }
 
     // Check if user is in 2-step interactive /download mode
     if (pendingDownloadUsers.has(telegramId)) {
-      const match = text.match(YOUTUBE_REGEX);
+      log.info(`[Downloading] User ${telegramId} is in interactive download mode. Evaluating input URL...`);
+      const match = text.match(URL_REGEX);
       if (match) {
+        const platform = getPlatformName(match[0]);
+        log.info(`[Downloading] Valid ${platform} link provided: "${match[0]}". Clearing pending state and initiating download.`);
         pendingDownloadUsers.delete(telegramId);
         return executeDownloadProcess(ctx, match[0]);
       } else {
+        log.warn(`[Downloading] User ${telegramId} provided an invalid URL: "${text}".`);
         return ctx.reply(
-          `⚠️ *Invalid YouTube URL*\n\n` +
-          `Please send a valid YouTube link (e.g. \`https://youtube.com/watch?v=...\`) or cancel below:`,
+          `⚠️ *Invalid Video URL*\n\n` +
+          `Please send a valid video link (e.g. YouTube, Instagram Reel, Facebook, TikTok, etc.) or cancel below:`,
           {
             parse_mode: 'Markdown',
             ...Markup.inlineKeyboard([
@@ -33,19 +44,32 @@ export function registerHandlers(bot) {
       }
     }
 
-    // Default YouTube link handling for Short generation (Workflow 2)
-    const match = text.match(YOUTUBE_REGEX);
-    if (match) {
-      const videoUrl = match[0];
-      const videoId = match[1];
+    // Direct Social Reel / Video link detection (Instagram Reels, Facebook Reels, TikTok, Twitter/X)
+    const socialMatch = text.match(SOCIAL_VIDEO_REGEX);
+    if (socialMatch) {
+      const videoUrl = text.match(URL_REGEX)?.[0] || socialMatch[0];
+      const platform = getPlatformName(videoUrl);
+      log.step(2, 4, `[Downloading] Direct ${platform} link pasted in chat: ${videoUrl}. Initiating auto-download...`);
+      return executeDownloadProcess(ctx, videoUrl);
+    }
+
+    // YouTube link handling for Short generation (Workflow 2)
+    const ytMatch = text.match(YOUTUBE_REGEX);
+    if (ytMatch) {
+      const videoUrl = ytMatch[0];
+      const videoId = ytMatch[1];
+
+      log.step(2, 4, `[Processing] YouTube link detected for Short extraction (Workflow 2): ${videoUrl} (ID: ${videoId})`);
 
       try {
+        log.step(3, 4, `[Processing] Initiating Workflow 2 generation job for video ID: ${videoId}...`);
         const short = await createGenerationJob({
           telegramId,
           title: `YouTube Highlight Short (${videoId})`,
           sourceUrl: videoUrl,
         });
 
+        log.step(4, 4, `[Sending Message] Delivering Workflow 2 confirmation card to user ${telegramId}...`);
         return ctx.reply(
           `🚀 *YOUTUBE LINK DETECTED* • _Workflow 2_\n` +
           `━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n` +
@@ -60,18 +84,20 @@ export function registerHandlers(bot) {
           }
         );
       } catch (error) {
-        console.error('[Handler:YouTubeLink] Error:', error.message);
+        log.error(`[Processing] Error creating YouTube processing job for user ${telegramId}:`, error.message);
         return ctx.reply('⚠️ Failed to start YouTube processing job.');
       }
     }
 
     // Default text fallback
+    log.info(`[Sending Message] General text from user ${telegramId}. Delivering helper menu.`);
     return ctx.reply(
       `🤖 *SHORTSYOU AI ASSISTANT*\n` +
       `━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n` +
       `💡 *Did you know?*\n` +
-      `• Paste any YouTube URL to extract a Short\n` +
-      `• Use /download to download a YouTube MP4 video\n` +
+      `• Paste any **YouTube URL** to extract an AI Short\n` +
+      `• Paste any **Instagram Reel** or **Facebook Reel** to download it\n` +
+      `• Use /download to download any online MP4 video\n` +
       `• Use /generate to test dummy Short rendering\n` +
       `• Use /help to see all features`,
       {
@@ -86,3 +112,5 @@ export function registerHandlers(bot) {
     );
   });
 }
+
+

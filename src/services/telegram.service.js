@@ -3,6 +3,9 @@ import path from 'path';
 import { Markup } from 'telegraf';
 import { bot } from '../bot/bot.js';
 import { config } from '../config/env.js';
+import { createLogger } from '../utils/logger.js';
+
+const log = createLogger('TelegramService');
 
 /**
  * Renders a premium formatted card text for Short reviews
@@ -56,32 +59,38 @@ export function buildShortReviewKeyboard(short) {
  *  2. THEN attempt to send the video separately.
  */
 export async function sendShortReview(telegramId, short) {
+  log.step(1, 4, `[Processing] Preparing review payload for short ${short._id} (user ${telegramId})...`);
   const caption = buildShortReviewCard(short);
   const keyboard = buildShortReviewKeyboard(short);
 
-  // Step 1 — Send text message with buttons
+  // Step 2 — Send text message with buttons
+  log.step(2, 4, `[Sending Message] Dispatching formatted review card with inline buttons to user ${telegramId}...`);
   try {
-    await bot.telegram.sendMessage(telegramId, caption, {
+    const sentMsg = await bot.telegram.sendMessage(telegramId, caption, {
       parse_mode: 'Markdown',
       disable_web_page_preview: true,
       ...keyboard,
     });
-    console.log(`[TelegramService] Premium review card sent to ${telegramId}`);
+    log.info(`[Sending Message] Review card message delivered to user ${telegramId} (messageId: ${sentMsg?.message_id})`);
   } catch (err) {
-    console.error(`[TelegramService] Failed to send review card to ${telegramId}:`, err.message);
+    log.error(`[Sending Message] Failed to send review card to user ${telegramId}:`, err.message);
     return;
   }
 
-  // Step 2 — Send video preview if available
+  // Step 3 — Check video preview file
   const videoFilePath = short.videoPath || config.demoVideoPath;
   const resolvedPath = path.resolve(process.cwd(), videoFilePath);
+  log.step(3, 4, `[Processing] Checking video preview file at: "${resolvedPath}"...`);
 
   if (!fs.existsSync(resolvedPath)) {
+    log.warn(`[Processing] Video file not found at "${resolvedPath}". Delivered text-only review card to user ${telegramId}.`);
     return;
   }
 
+  // Step 4 — Send video preview
+  log.step(4, 4, `[Sending Video] Streaming video preview to user ${telegramId}...`);
   try {
-    await bot.telegram.sendVideo(
+    const sentVideo = await bot.telegram.sendVideo(
       telegramId,
       { source: fs.createReadStream(resolvedPath), filename: path.basename(resolvedPath) },
       {
@@ -89,9 +98,9 @@ export async function sendShortReview(telegramId, short) {
         parse_mode: 'Markdown',
       }
     );
-    console.log(`[TelegramService] Video preview sent to ${telegramId}`);
+    log.info(`[Sending Video] Video preview successfully delivered to user ${telegramId} (messageId: ${sentVideo?.message_id})`);
   } catch (videoErr) {
-    console.warn(`[TelegramService] Video upload skipped for ${telegramId}:`, videoErr.message);
+    log.warn(`[Sending Video] Video upload skipped or failed for user ${telegramId}:`, videoErr.message);
   }
 }
 
@@ -106,12 +115,16 @@ function escapeMarkdown(text) {
  * Send a plain text message to a Telegram user
  */
 export async function sendTelegramMessage(telegramId, text, extra = {}) {
+  log.info(`[Sending Message] Sending Telegram text message to user ${telegramId}...`);
   try {
-    return await bot.telegram.sendMessage(telegramId, text, {
+    const result = await bot.telegram.sendMessage(telegramId, text, {
       parse_mode: 'Markdown',
       ...extra,
     });
+    log.info(`[Sending Message] Message sent to user ${telegramId} (messageId: ${result?.message_id})`);
+    return result;
   } catch (error) {
-    console.error(`[TelegramService] Failed to send message to ${telegramId}:`, error.message);
+    log.error(`[Sending Message] Failed to send message to user ${telegramId}:`, error.message);
   }
 }
+
