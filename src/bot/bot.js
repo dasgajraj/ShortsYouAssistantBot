@@ -121,8 +121,7 @@ export async function initBot() {
     await bot.telegram.setMyCommands([
       { command: 'start', description: 'Start bot & link account' },
       { command: 'help', description: 'Help menu & commands' },
-      { command: 'generate', description: 'Generate AI short preview' },
-      { command: 'download', description: 'Download video (YouTube, Insta, FB, etc.)' },
+      { command: 'generate', description: 'Create Shorts from a YouTube link' },
       { command: 'latest', description: 'View latest generated short' },
       { command: 'status', description: 'Check account connection status' },
     ]);
@@ -131,5 +130,4 @@ export async function initBot() {
     log.warn(`Could not register commands (non-fatal): ${error.message}`);
   }
 }
-
 

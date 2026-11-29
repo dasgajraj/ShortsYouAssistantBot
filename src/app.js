@@ -1,12 +1,10 @@
 import express from 'express';
 import cors from 'cors';
 import { config } from './config/env.js';
-import { connectDB, disconnectDB } from './config/db.js';
 import { bot, initBot } from './bot/bot.js';
 import { registerCommands } from './bot/commands.js';
 import { registerCallbacks } from './bot/callbacks.js';
 import { registerHandlers } from './bot/handlers.js';
-import simulateRoutes from './routes/simulate.routes.js';
 import notificationRoutes from './routes/notifications.routes.js';
 import { createLogger } from './utils/logger.js';
 
@@ -36,7 +34,6 @@ app.get('/health', (req, res) => {
   res.json({ status: 'ok', service: 'ShortsYou Assistant Bot', timestamp: new Date() });
 });
 
-app.use('/simulate', simulateRoutes);
 app.use('/internal', notificationRoutes);
 
 // Register Bot Handlers
@@ -49,13 +46,10 @@ registerHandlers(bot);
 async function start() {
   appLog.info('Starting ShortsYou Assistant Bot backend service...');
 
-  appLog.step(1, 3, 'Connecting to MongoDB...');
-  await connectDB();
-
-  appLog.step(2, 3, 'Initializing Telegram Bot...');
+  appLog.step(1, 2, 'Initializing Telegram Bot...');
   await initBot();
 
-  appLog.step(3, 3, `Starting Express server on port ${config.port}...`);
+  appLog.step(2, 2, `Starting Express server on port ${config.port}...`);
   app.listen(config.port, () => {
     httpLog.info(`Server ready and listening on http://localhost:${config.port}`);
   });
@@ -67,7 +61,6 @@ process.once('SIGINT', async () => {
   try {
     bot.stop('SIGINT');
   } catch (e) {}
-  await disconnectDB();
   appLog.info('Graceful shutdown completed. Exiting.');
   process.exit(0);
 });
@@ -77,7 +70,6 @@ process.once('SIGTERM', async () => {
   try {
     bot.stop('SIGTERM');
   } catch (e) {}
-  await disconnectDB();
   appLog.info('Graceful shutdown completed. Exiting.');
   process.exit(0);
 });
@@ -85,4 +77,3 @@ process.once('SIGTERM', async () => {
 start().catch((err) => {
   appLog.error('Fatal error during application startup:', err);
 });
-
