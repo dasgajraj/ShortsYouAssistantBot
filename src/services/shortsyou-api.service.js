@@ -49,8 +49,7 @@ export function getLatestTelegramClip(telegramId) {
   return telegramRequest(`/api/internal/telegram/latest/${encodeURIComponent(telegramId)}`, undefined, 'GET');
 }
 
-// This invokes the same portal Auto-Create path: ingest, transcription,
-// analysis, hook generation, scoring, render/export and Telegram callbacks.
+// The Telegram service adapter starts the editor workflow for the linked user.
 export function generateFromTelegram({ telegramId, url }) {
   return telegramRequest('/api/internal/telegram/generate', { telegramId, url });
 }
