@@ -34,10 +34,13 @@ cp .env.example .env
 Edit `.env`:
 ```env
 BOT_TOKEN=your_bot_token_from_botfather
-PORT=3000
+PORT=3001
 MONGO_URI=mongodb://localhost:27017/shortsyou_bot
 DEMO_VIDEO_PATH=videos/demo.mp4
 PROCESSING_DELAY_MS=20000
+SHORTSYOU_API_URL=http://localhost:5050
+INTERNAL_API_KEY=replace_with_the_same_INTERNAL_API_KEY_as_the_Go_server
+TELEGRAM_SERVICE_KEY=replace_with_the_same_TELEGRAM_SERVICE_KEY_as_the_Go_server
 ```
 
 ### 2. Configure Telegram Bot Commands
@@ -108,4 +111,3 @@ When ready to connect to your real ShortsYou Go backend:
 2. **Real Video Assets**: Replace `videos/demo.mp4` path with Supabase signed video URLs returned by the Go backend.
 3. **Approve/Reject Hook**: In `src/services/generation.service.js`, update `approveShort` and `rejectShort` to notify Go backend API (`POST /shorts/:id/approve` and `POST /shorts/:id/reject`).
 4. **Go Backend Webhook**: Have your Go backend call `POST /simulate/video-ready` on this service whenever a worker finishes rendering a short.
-

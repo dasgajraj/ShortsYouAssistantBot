@@ -4,10 +4,23 @@ import { sendShortReview } from '../services/telegram.service.js';
 import { createGenerationJob } from '../services/generation.service.js';
 import { pendingDownloadUsers } from '../services/download.service.js';
 import { createLogger } from '../utils/logger.js';
+import { applyTelegramAction } from '../services/shortsyou-api.service.js';
 
 const log = createLogger('Callbacks');
 
 export function registerCallbacks(bot) {
+  bot.action(/^platform_(approve|reject)_(.+)$/, async (ctx) => {
+    const [, action, clipId] = ctx.match;
+    try {
+      await applyTelegramAction({ telegramId: ctx.from.id, clipId, action });
+      await ctx.answerCbQuery(action === 'approve' ? '✅ Approved' : '❌ Rejected');
+      return ctx.editMessageReplyMarkup({ inline_keyboard: [] });
+    } catch (error) {
+      log.error(`[Platform action] ${action} failed for clip ${clipId}:`, error.message);
+      return ctx.answerCbQuery('⚠️ Could not update this Short.', { show_alert: true });
+    }
+  });
+
   // Action: approve_<shortId>
   bot.action(/^approve_(.+)$/, async (ctx) => {
     const shortId = ctx.match[1];
@@ -155,4 +168,3 @@ export function registerCallbacks(bot) {
     return ctx.reply('📭 No Shorts found yet.');
   });
 }
-

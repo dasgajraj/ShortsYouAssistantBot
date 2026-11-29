@@ -2,6 +2,8 @@ import { createGenerationJob } from '../services/generation.service.js';
 import { pendingDownloadUsers, executeDownloadProcess, getPlatformName } from '../services/download.service.js';
 import { Markup } from 'telegraf';
 import { createLogger } from '../utils/logger.js';
+import { awaitingLinkCodes } from './commands.js';
+import { linkTelegramAccount } from '../services/shortsyou-api.service.js';
 
 const log = createLogger('Handlers');
 const URL_REGEX = /(https?:\/\/[^\s]+)/i;
@@ -18,6 +20,31 @@ export function registerHandlers(bot) {
     if (text.startsWith('/')) {
       log.info(`[Processing] Detected leading slash command. Delegating to command handlers.`);
       return next();
+    }
+
+    // A plain /start opens a short-lived window for the one-time portal code.
+    const awaitingCode = awaitingLinkCodes.get(telegramId);
+    if (awaitingCode) {
+      if (awaitingCode.expiresAt < Date.now()) {
+        awaitingLinkCodes.delete(telegramId);
+        return ctx.reply('That connection request expired. Run /start and paste a new code from ShortsYou Settings.');
+      }
+      if (!/^[A-Za-z0-9_-]{20,}$/.test(text)) {
+        return ctx.reply('That does not look like a connection code. Copy the code from ShortsYou Settings and paste it here.');
+      }
+      log.info(`[Linking] Received portal code from Telegram user ${telegramId}`);
+      try {
+        await linkTelegramAccount({
+          token: text,
+          telegramId,
+          username: ctx.from.username || ctx.from.first_name || '',
+        });
+        awaitingLinkCodes.delete(telegramId);
+        return ctx.reply('✅ *Telegram connected!* You will now receive Short creation updates and review links here.', { parse_mode: 'Markdown' });
+      } catch (error) {
+        log.error(`[Linking] Failed to link Telegram ${telegramId}:`, error.message);
+        return ctx.reply(`⚠️ Could not link this account: ${error.message}`);
+      }
     }
 
     // Check if user is in 2-step interactive /download mode
@@ -112,5 +139,3 @@ export function registerHandlers(bot) {
     );
   });
 }
-
-

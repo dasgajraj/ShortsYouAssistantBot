@@ -7,6 +7,7 @@ import { registerCommands } from './bot/commands.js';
 import { registerCallbacks } from './bot/callbacks.js';
 import { registerHandlers } from './bot/handlers.js';
 import simulateRoutes from './routes/simulate.routes.js';
+import notificationRoutes from './routes/notifications.routes.js';
 import { createLogger } from './utils/logger.js';
 
 const appLog = createLogger('App');
@@ -36,6 +37,7 @@ app.get('/health', (req, res) => {
 });
 
 app.use('/simulate', simulateRoutes);
+app.use('/internal', notificationRoutes);
 
 // Register Bot Handlers
 appLog.info('Registering Telegraf bot handlers, callbacks, and commands...');
@@ -83,5 +85,4 @@ process.once('SIGTERM', async () => {
 start().catch((err) => {
   appLog.error('Fatal error during application startup:', err);
 });
-
 

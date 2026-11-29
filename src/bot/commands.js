@@ -5,87 +5,25 @@ import { sendShortReview } from '../services/telegram.service.js';
 import { downloadVideo, pendingDownloadUsers, executeDownloadProcess, getPlatformName } from '../services/download.service.js';
 import { Markup } from 'telegraf';
 import { createLogger } from '../utils/logger.js';
+import { linkTelegramAccount } from '../services/shortsyou-api.service.js';
 
 const log = createLogger('Commands');
 const URL_REGEX = /(https?:\/\/[^\s]+)/i;
+export const awaitingLinkCodes = new Map();
 
 export function registerCommands(bot) {
-  // /start [payload]
+  // Linking deliberately starts with a plain /start. The portal code is sent
+  // as the next message, rather than being embedded in a Telegram deep link.
   bot.command('start', async (ctx) => {
     const telegramId = ctx.from.id;
-    const username = ctx.from.username || ctx.from.first_name || 'Creator';
-    const startPayload = ctx.payload ? ctx.payload.trim() : '';
-
-    log.step(1, 3, `Processing /start command from user ${telegramId} (${username}), payload: "${startPayload || 'none'}"`);
+    log.step(1, 3, `Processing plain /start command from user ${telegramId}`);
 
     try {
-      log.step(2, 3, `Resolving user record in database for telegramId ${telegramId}...`);
-      let user = await User.findOne({ telegramId });
-
-      if (startPayload) {
-        log.info(`Account linking requested with token "${startPayload}" for user ${telegramId}`);
-        if (!user) {
-          user = await User.create({
-            telegramId,
-            username,
-            authCode: startPayload,
-            linked: true,
-          });
-          log.info(`Created linked user record with ID: ${user._id}`);
-        } else {
-          user.authCode = startPayload;
-          user.linked = true;
-          user.username = username;
-          await user.save();
-          log.info(`Updated existing user record to linked status: ${user._id}`);
-        }
-
-        log.step(3, 3, `Sending connected welcome message to user ${telegramId}...`);
-        return ctx.reply(
-          `🚀 *SHORTSYOU ASSISTANT* • _Connected_\n` +
-          `━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n` +
-          `🎉 *Account Linked Successfully!*\n` +
-          `Welcome, *${username}*. Your Telegram is now paired with your ShortsYou account.\n\n` +
-          `> You will receive automated video previews & instant approval prompts right here.\n\n` +
-          `👇 Tap below or type /help to explore features:`,
-          {
-            parse_mode: 'Markdown',
-            ...Markup.inlineKeyboard([
-              [
-                Markup.button.callback('⚡ Generate Short', 'cmd_generate'),
-                Markup.button.callback('📊 Account Status', 'cmd_status'),
-              ],
-            ]),
-          }
-        );
-      }
-
-      if (!user) {
-        user = await User.create({ telegramId, username, linked: false });
-        log.info(`Created new unlinked user record with ID: ${user._id}`);
-      }
-
-      log.step(3, 3, `Sending standard welcome menu to user ${telegramId}...`);
+      awaitingLinkCodes.set(telegramId, { expiresAt: Date.now() + 10 * 60 * 1000 });
       return ctx.reply(
-        `🤖 *WELCOME TO SHORTSYOU AI ASSISTANT*\n` +
-        `━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n` +
-        `Transform long videos into viral **YouTube Shorts** with automated AI clips, hooks, and captions.\n\n` +
-        `⚡ *Quick Commands:*\n` +
-        `• /generate — Generate AI Short preview\n` +
-        `• /download \`<link>\` — Download video (YouTube, Insta Reel, FB Reel, TikTok) as MP4\n` +
-        `• /latest — View most recent Short\n` +
-        `• /status — Account & generation stats\n` +
-        `• /help — Full features guide\n\n` +
-        `💡 *Pro-Tip:* Paste any YouTube URL to extract a Short, or paste Instagram/Facebook reels directly to download!`,
-        {
-          parse_mode: 'Markdown',
-          ...Markup.inlineKeyboard([
-            [
-              Markup.button.callback('⚡ Generate Short', 'cmd_generate'),
-              Markup.button.callback('📖 Help Menu', 'cmd_help'),
-            ],
-          ]),
-        }
+        `🔗 *Connect your ShortsYou account*\n\n` +
+        `Paste the connection code from ShortsYou Settings.`,
+        { parse_mode: 'Markdown' },
       );
     } catch (error) {
       log.error(`[Command:start] Error for user ${telegramId}:`, error.message);
@@ -102,7 +40,7 @@ export function registerCommands(bot) {
       `📖 *SHORTSYOU ASSISTANT* • _Help & Guide_\n` +
       `━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n` +
       `📌 *Available Commands:*\n` +
-      `• /start \`[code]\` — Connect account via website deep-link\n` +
+        `• /start — Begin account linking, then paste the code from Settings\n` +
       `• /generate — Start AI short generation\n` +
       `• /download \`<url>\` — Download MP4 video from YouTube, Instagram Reels, Facebook Reels, TikTok, etc.\n` +
       `• /latest — Fetch your latest Short & review status\n` +
@@ -134,7 +72,7 @@ export function registerCommands(bot) {
         `📊 *SHORTSYOU DASHBOARD* • _Account Status_\n` +
         `━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n` +
         `👤 *Telegram ID:* \`${telegramId}\`\n` +
-        `🔗 *Account Linked:* ${isLinked ? '🟢 YES' : '🔴 NO (Use /start <code_from_website>)'}\n\n` +
+        `🔗 *Account Linked:* ${isLinked ? '🟢 YES' : '🔴 NO (Send /start, then paste the code from Settings)'}\n\n` +
         `📈 *Generation Statistics:*\n` +
         `• Total Shorts: \`${totalShorts}\`\n` +
         `• Pending Review: \`${pendingShorts}\`\n` +
@@ -269,5 +207,3 @@ export function registerCommands(bot) {
     }
   });
 }
-
-
