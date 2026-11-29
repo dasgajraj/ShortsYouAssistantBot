@@ -18,7 +18,7 @@ export async function startGeneration(ctx, url) {
     awaitingGenerationUrls.delete(telegramId);
     return ctx.reply(
       `🚀 *SHORT CREATION STARTED*\n\n📌 *Title:* ${clean(result.title || 'YouTube video')}\n` +
-      `🎯 *Viral score:* Calculated by the portal pipeline\n⏳ *Status:* \`${clean(result.status || 'queued').toUpperCase()}\`\n\n` +
+      `🎯 *Viral score:* ${Math.round(result.viralScore || 0)}/100\n⏳ *Status:* \`${clean(result.status || 'queued').toUpperCase()}\`\n\n` +
       `AI is transcribing, finding high-retention moments, generating hooks, scoring, and rendering. Stage updates and finished MP4 previews will arrive here.`,
       { parse_mode: 'Markdown', disable_web_page_preview: true },
     );
